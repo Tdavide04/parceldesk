@@ -10,10 +10,10 @@ from parceldesk.carriers.gls import code_type
 from parceldesk.testing import FakeClock, FakeSession, load_fixture, response
 
 
-def make(cls, *responses):
+def make(cls, *responses, **options):
     clock = FakeClock()
     session = FakeSession(list(responses))
-    return cls(CarrierHttp(cls.carrier, session=session, clock=clock.clock, sleep=clock.sleep)), session
+    return cls(CarrierHttp(cls.carrier, session=session, clock=clock.clock, sleep=clock.sleep), **options), session
 
 
 # --- InPost ---------------------------------------------------------------------------------------
@@ -134,6 +134,28 @@ def test_mondial_relay_page_without_events_or_form_has_changed():
     provider, _ = make(MondialRelay, response(200, text="<html><body>Maintenance</body></html>"))
     with pytest.raises(PermanentTrackingError, match="changed"):
         provider.track(["10000000"])
+
+
+def test_mondial_relay_finds_another_senders_parcel_by_postcode():
+    provider, session = make(
+        MondialRelay, response(200, text=load_fixture("mondialrelay_not_found")), response(200, load_fixture("mondialrelay_by_postcode")), postcode="00100",
+    )
+    [snapshot] = provider.track(["10000001"])
+    assert session.calls[1]["data"] == {"NumeroExpedition": "10000001", "CodePostal": "00100"}
+    assert (snapshot.status, snapshot.status_raw) == ("in_transit", "Parcel shipped from the site ST QUENTIN FALLAVIER")
+    assert snapshot.events[0].time_local == "2026-12-01T15:26:00+01:00"  # "12/1/2026": a day without a leading zero
+    assert snapshot.events[-1].description == "Parcel in preparation at the sender"
+    assert len(snapshot.events) == 6
+
+
+def test_mondial_relay_postcode_is_sent_only_when_the_brand_lookup_finds_nothing():
+    provider, session = make(MondialRelay, response(200, text=load_fixture("mondialrelay_in_transit")), postcode="00100")
+    assert provider.track(["10000000"])[0].status == "in_transit"
+    assert len(session.calls) == 1
+
+    unknown = {"Success": False, "ModelState": [{"Item1": "", "Item2": "Unknown package number"}], "Message": "", "Action": None}
+    provider, _ = make(MondialRelay, response(200, text=load_fixture("mondialrelay_not_found")), response(200, unknown), postcode="00100")
+    assert provider.track(["10000002"])[0].status == "not_found"
 
 
 @pytest.mark.parametrize(("phrase", "status"), [

@@ -15,7 +15,7 @@ from parceldesk.domain import (
 from parceldesk.http import CarrierHttp
 from parceldesk.provider import PermanentTrackingError, TrackingProvider, TransientTrackingError
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "FINAL_STATUSES", "NUMBER_FORMATS", "STATUSES", "CarrierHttp", "ParcelDesk", "PermanentTrackingError",
